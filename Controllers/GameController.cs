@@ -80,33 +80,94 @@ namespace ClimateGSR.Controllers
 
         //Checks the player's guess. A correct guess scores points and moves to the
         //next round. A wrong guess reveals another hint, or ends the round if none remain.
+
         [HttpPost, ValidateAntiForgeryToken]
         public ActionResult Guess(string guess)
         {
             var s = State;
-            if (s == null || s.Finished) return RedirectToAction("Start");
+
+            if (s == null || s.Finished)
+                return RedirectToAction("Start");
 
             var q = s.Current;
 
-            //Compare ignoring case and extra spaces
-            if (Normalise(guess) == Normalise(q.Answer))
+            // Check if the player entered anything
+            if (string.IsNullOrWhiteSpace(guess))
             {
-                int points = PointsFor(s);          //Fewer points the more hints were used
-                s.Game.Score += points;
-                return Advance(s, "Correct! It was " + q.Answer + ". +" + points + " points.");
-            }
-
-            //Wrong: reveal another hint, or end the question if none are left
-            if (s.HintsRevealed < q.Hints.Count)
-            {
-                s.HintsRevealed++;
-                TempData["Feedback"] = "Not quite. Here's another hint.";
+                TempData["Feedback"] = "Invalid input! Please enter a country name.";
                 return RedirectToAction("Play");
             }
 
-            //Wrong and no hints left: no points, move on
-            return Advance(s, "Out of hints. It was " + q.Answer + ".");
+            // Get all valid country names from the database
+            using (var db = new ClimateGSRDbContext())
+            {
+                var countryNames = db.Countries
+                    .Select(c => c.Name)
+                    .ToList();
+
+                // Check whether the guess is a real country
+                bool validCountry = countryNames.Any(name =>
+                    Normalise(name) == Normalise(guess));
+
+                if (!validCountry)
+                {
+                    // Find the closest matching country
+                    var suggestion = countryNames
+                        .Select(name => new
+                        {
+                            Name = name,
+                            Distance = CalculateDistance(
+                                Normalise(guess),
+                                Normalise(name))
+                        })
+                        .OrderBy(x => x.Distance)
+                        .FirstOrDefault();
+
+                    // Suggest a country if the spelling is close
+                    if (suggestion != null && suggestion.Distance <= 3)
+                    {
+                        TempData["Feedback"] =
+                            "Invalid country! Did you mean " +
+                            suggestion.Name + "?";
+                    }
+                    else
+                    {
+                        TempData["Feedback"] =
+                            "Invalid country! Please enter a real country name.";
+                    }
+
+                    // Allow another guess without losing hints or points
+                    return RedirectToAction("Play");
+                }
+            }
+
+            // Check whether the guess is correct
+            if (Normalise(guess) == Normalise(q.Answer))
+            {
+                int points = PointsFor(s);
+                s.Game.Score += points;
+
+                return Advance(s,
+                    "Correct! It was " + q.Answer +
+                    ". +" + points + " points.");
+            }
+
+            // Wrong answer: reveal another hint if available
+            if (s.HintsRevealed < q.Hints.Count)
+            {
+                s.HintsRevealed++;
+
+                TempData["Feedback"] =
+                    "Not quite. Here's another hint.";
+
+                return RedirectToAction("Play");
+            }
+
+            // No hints remaining: move to next question
+            return Advance(s,
+                "Out of hints. It was " + q.Answer + ".");
         }
+
 
         //Reveals one more hint for the current question (costs points).
         [HttpPost, ValidateAntiForgeryToken]
@@ -223,6 +284,34 @@ namespace ClimateGSR.Controllers
             return string.Join(" ", (text ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
                          .ToLowerInvariant();
         }
+
+        private static int CalculateDistance(string a, string b)
+        {
+            int[,] distances = new int[a.Length + 1, b.Length + 1];
+
+            for (int i = 0; i <= a.Length; i++)
+                distances[i, 0] = i;
+
+            for (int j = 0; j <= b.Length; j++)
+                distances[0, j] = j;
+
+            for (int i = 1; i <= a.Length; i++)
+            {
+                for (int j = 1; j <= b.Length; j++)
+                {
+                    int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+
+                    distances[i, j] = Math.Min(
+                        Math.Min(
+                            distances[i - 1, j] + 1,
+                            distances[i, j - 1] + 1),
+                        distances[i - 1, j - 1] + cost);
+                }
+            }
+
+            return distances[a.Length, b.Length];
+        }
+
 
     }
 }

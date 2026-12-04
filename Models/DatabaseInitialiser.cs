@@ -119,6 +119,9 @@ namespace ClimateGSR.Models
             // Only persist countries successfully assigned to a continent; continents are cascaded via the entity graph
             var toSave = countries.Values.Where(c => c.Continent != null).ToList();
 
+            int totalCountries = countries.Count;
+            int countriesToSave = toSave.Count;
+
             context.Set<Country>().AddRange(toSave);
             context.SaveChanges();
 

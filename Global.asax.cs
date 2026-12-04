@@ -25,7 +25,11 @@ namespace ClimateGSR
             FilterConfig.RegisterGlobalFilters(GlobalFilters.Filters);
             RouteConfig.RegisterRoutes(RouteTable.Routes);
             BundleConfig.RegisterBundles(BundleTable.Bundles);
-            Database.SetInitializer(new ClimateDbInitializer()); 
+            Database.SetInitializer(new ClimateDbInitializer());
+            using (var db = new ClimateGSRDbContext())
+            {
+                DatabaseInitialiser.Seed(db);
+            }
 
         }
     }
